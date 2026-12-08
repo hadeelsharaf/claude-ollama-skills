@@ -85,6 +85,8 @@ CANNED_RESPONSES = {
     # containing this marker as a dropped chunk ("model error"), without
     # the multi-second sleep SLOWSTALL uses to trigger a stall-based drop.
     "ZQXDROPCHUNK": "",
+    # Map note that makes any reduce batch of two or more notes overflow.
+    "ZQREDUCENOTE": "note CTXREDUCE fact",
     # Whitespace-only draft for the plain-path judge (plain ask, commit-msg
     # --style plain): non-empty on the wire, blank once .strip()ped.
     "PLAINWHITESPACE": "   \n\t  ",
@@ -378,10 +380,23 @@ class FakeOllamaHandler(BaseHTTPRequestHandler):
             return
         # What Ollama 0.40 answers when the request carries truncate:false
         # and the prompt is longer than num_ctx.
-        if "CTXOVERFLOW" in prompt and payload.get("truncate") is False:
+        # A merged reduce batch carrying two or more CTXREDUCE notes overflows;
+        # a single note fits.
+        if payload.get("truncate") is False and (
+                "CTXOVERFLOW" in prompt or prompt.count("CTXREDUCE") >= 2):
             self._send_json(400, {"error": "request (2340 tokens) exceeds the "
                                   "available context size (2048 tokens), "
                                   "try increasing it"})
+            return
+        # Ollama's other overflow wording (seen live on 0.40.21).
+        if "CTXLONGER" in prompt and payload.get("truncate") is False:
+            self._send_json(400, {"error": "the prompt is longer than the "
+                                  "context length currently available to "
+                                  "the model; shorten the prompt"})
+            return
+        # A 400 that mentions context but is not an overflow.
+        if "CTXBADOPT" in prompt:
+            self._send_json(400, {"error": "invalid context length option"})
             return
 
         text = None
@@ -1958,13 +1973,44 @@ class OllamaAskTests(unittest.TestCase):
         self.assertEqual(code, 6)
         self.assertEqual(out, "")
         self.assertIn("context window", err)
-        self.assertIn("num_ctx", err)
+        self.assertIn("tasks.general.num_ctx", err)   # names the real key
+
+    def test_prompt_over_context_alternate_wording_exits_6(self):
+        code, _, err = self.run_cli("ask", "CTXLONGER please")
+        self.assertEqual(code, 6)
+        self.assertIn("context window", err)
+
+    def test_unrelated_400_mentioning_context_is_not_an_overflow(self):
+        code, _, err = self.run_cli("ask", "CTXBADOPT please")
+        self.assertEqual(code, 6)
+        self.assertIn("Ollama HTTP 400", err)
+        self.assertNotIn("does not fit", err)
 
     def test_output_cut_by_full_context_exits_6(self):
         code, out, err = self.run_cli("ask", "CTXFULL please")
         self.assertEqual(code, 6)
         self.assertEqual(out, "")
         self.assertIn("context window", err)
+        self.assertIn("tasks.general.num_ctx", err)
+
+    def test_output_overflow_still_records_local_tokens(self):
+        repo = self._make_repo(staged=False)
+        os.chdir(repo)
+        os.environ.pop("OLLAMA_SKILLS_NO_USAGE", None)
+        code, _, err = self.run_cli("ask", "CTXFULL please")
+        self.assertEqual(code, 6, msg=err)
+        records = self._read_ledger(repo)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["output_tokens"], 12)
+        self.assertFalse(records[0]["delivered"])
+
+    def test_summarize_reduce_overflow_rebatches_instead_of_aborting(self):
+        lines = [f"ZQREDUCENOTE normal log line {i} on host abc" for i in range(300)]
+        code, out, err = self.run_stdin("\n".join(lines), "summarize",
+                                        "--kind", "log", "--no-dedupe")
+        self.assertEqual(code, 0, msg=err)
+        self.assertTrue(out.strip())
+        self.assertRegex(err, r"dropped=0 ")
 
     def test_output_hitting_num_predict_cap_is_not_an_overflow(self):
         code, out, err = self.run_cli("ask", "CAPHIT please")

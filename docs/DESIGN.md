@@ -131,7 +131,7 @@ Shared behavior in every subcommand:
 - Streaming with stall detection (default: abort if no token for 90 s; total cap 480 s; both configurable).
 - `think: false` sent for thinking models; retried without the field if the model rejects it; `<think>...</think>` stripped from output as a second guard.
 - Input budget check: over-budget input fails fast with a helpful message (`--force` overrides).
-- Exit codes: `0` ok, `2` bad usage, `3` Ollama unreachable, `4` model missing, `5` timeout/stall, `6` output failed validation.
+- Exit codes: `0` ok, `2` bad usage, `3` Ollama unreachable, `4` model missing, `5` timeout/stall, `6` output failed validation / input over context window.
 - `--quiet` for scripts; progress dots go to stderr, results to stdout.
 
 ### 5.2 Skills (5)

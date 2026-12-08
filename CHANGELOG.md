@@ -33,7 +33,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   chunk of ID/IP-dense log lines measured 2,340 tokens on gemma2:2b. A
   config that pins `num_ctx: 2048` (as the old example did) now gets
   visible drops instead of silent loss. Servers too old to know the two
-  fields ignore them and behave as before.
+  fields ignore them and behave as before. When the final merge of
+  `summarize` overflows, its notes are merged in smaller groups and the merge
+  retried (bounded) instead of failing the whole digest. Overflowed calls
+  still land in the usage ledger, and the error names the real
+  `tasks.<task>.num_ctx` key. Exit 6's description now reads "output failed
+  validation / input over context window" everywhere the codes are listed,
+  and ADVANCED.md notes that the free-RAM check counts file size only (the
+  KV cache for `num_ctx` comes on top).
 
 ### Changed
 - Homepage: a "New in v0.8.0" section — on-demand guardrail loading (with the

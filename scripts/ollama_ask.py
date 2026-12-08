@@ -25,7 +25,7 @@ Subcommands:
   summarize      Log/git/plain/test-run text -> short digest (map-reduce, local).
 
 Exit codes: 0 ok · 2 bad usage/over budget · 3 Ollama unreachable ·
-4 model missing · 5 timeout/stall · 6 output failed validation ·
+4 model missing · 5 timeout/stall · 6 output failed validation / input over context window ·
 7 protected branch refused · 8 git/gh/glab command failed ·
 1 unexpected error · 130 interrupted (Ctrl-C).
 """
@@ -128,8 +128,17 @@ class ContextOverflow(CliError):
         super().__init__(EXIT_BAD_OUTPUT, message)
 
 
-_CONTEXT_HINT = ("Shrink the input, or raise tasks.<task>.num_ctx in "
-                 ".ollama-skills.json.")
+def _context_hint(task: str) -> str:
+    return (f"Shrink the input, or raise tasks.{task}.num_ctx in "
+            ".ollama-skills.json.")
+
+
+# Ollama's own overflow wordings (truncate:false), not any 400 that merely
+# mentions "context": "request (N tokens) exceeds the available context
+# size (M tokens)" and "the prompt is longer than the context length ...".
+_OVERFLOW_400_RE = re.compile(
+    r"exceeds the available context|longer than the context length",
+    re.IGNORECASE)
 
 
 class ThinkRejected(Exception):
@@ -379,11 +388,11 @@ def stream_generate(cfg: dict, payload: dict, stall_seconds: int,
             )
         if exc.code == 400 and "think" in payload and "think" in detail.lower():
             raise ThinkRejected()
-        if exc.code == 400 and re.search(r"context (size|length|window)",
-                                         detail, re.IGNORECASE):
+        if exc.code == 400 and _OVERFLOW_400_RE.search(detail):
+            # generate() appends the task-specific num_ctx hint.
             raise ContextOverflow(
                 f"Input does not fit {model}'s context window "
-                f"(Ollama: {_ollama_error_text(detail)[:200]}). {_CONTEXT_HINT}")
+                f"(Ollama: {_ollama_error_text(detail)[:200]}).")
         raise CliError(EXIT_BAD_OUTPUT, f"Ollama HTTP {exc.code}: {detail[:300]}")
     except (socket.timeout, TimeoutError):
         raise _stall_error(model, stall_seconds)
@@ -403,18 +412,8 @@ def stream_generate(cfg: dict, payload: dict, stall_seconds: int,
         "prompt_tokens": final_chunk.get("prompt_eval_count"),
         "output_tokens": final_chunk.get("eval_count"),
         "duration_s": round(time.monotonic() - started, 2),
+        "done_reason": final_chunk.get("done_reason"),
     }
-    # With shift:false a full context ends generation with done_reason
-    # "length" BEFORE num_predict is reached; hitting the cap itself reports
-    # eval_count == num_predict. Only the first case is an overflow.
-    num_predict = (payload.get("options") or {}).get("num_predict")
-    eval_count = final_chunk.get("eval_count")
-    if (final_chunk.get("done_reason") == "length"
-            and isinstance(num_predict, int) and num_predict > 0
-            and isinstance(eval_count, int) and eval_count < num_predict):
-        raise ContextOverflow(
-            f"Output from {model} hit the end of its context window after "
-            f"{eval_count} of {num_predict} allowed tokens. {_CONTEXT_HINT}")
     return "".join(pieces), stats
 
 
@@ -481,10 +480,13 @@ def generate(task: str, prompt: str, args, cfg: dict, system=None,
     total = args.timeout if args.timeout is not None else _cfg_int(cfg, "total_timeout_seconds", 480)
     debug(f"model={model} stall={stall}s total={total}s options={options}")
     try:
-        text, stats = stream_generate(cfg, payload, stall, total, args.quiet)
-    except ThinkRejected:
-        payload.pop("think", None)
-        text, stats = stream_generate(cfg, payload, stall, total, args.quiet)
+        try:
+            text, stats = stream_generate(cfg, payload, stall, total, args.quiet)
+        except ThinkRejected:
+            payload.pop("think", None)
+            text, stats = stream_generate(cfg, payload, stall, total, args.quiet)
+    except ContextOverflow as exc:
+        raise ContextOverflow(f"{exc} {_context_hint(task)}") from None
     text = strip_think(text)
     _USAGE_RECORDS.append({
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -495,6 +497,19 @@ def generate(task: str, prompt: str, args, cfg: dict, system=None,
         "duration_s": stats["duration_s"],
         "returned_chars": len(text),
     })
+    # Checked after the ledger record so the tokens spent still count.
+    # With shift:false a full context ends generation with done_reason
+    # "length" BEFORE num_predict is reached; hitting the cap itself reports
+    # eval_count == num_predict. Only the first case is an overflow.
+    num_predict = options.get("num_predict")
+    eval_count = stats["output_tokens"]
+    if (stats.get("done_reason") == "length"
+            and isinstance(num_predict, int) and num_predict > 0
+            and isinstance(eval_count, int) and eval_count < num_predict):
+        raise ContextOverflow(
+            f"Output from {model} hit the end of its context window after "
+            f"{eval_count} of {num_predict} allowed tokens. "
+            f"{_context_hint(task)}")
     return text
 
 
@@ -2506,22 +2521,50 @@ def _final_cap(args, cfg) -> int:
     return (cfg["tasks"].get("summarize") or {}).get("max_tokens", 400)
 
 
+_REDUCE_OVERFLOW_ROUNDS = 3
+
+
+def _reduce_batch(batch, args, cfg, final_system) -> list:
+    """Merge a batch of notes into one; when the batch overflows the
+    context window, split it in half and merge each half on its own.
+    A single note that still overflows raises (exit 6)."""
+    try:
+        return [generate("summarize", "\n".join(batch), args, cfg,
+                         system=final_system).strip()]
+    except ContextOverflow:
+        if len(batch) == 1:
+            raise
+        mid = len(batch) // 2
+        return (_reduce_batch(batch[:mid], args, cfg, final_system)
+                + _reduce_batch(batch[mid:], args, cfg, final_system))
+
+
 def _reduce(notes, args, cfg, final_system, chunk_chars) -> str:
     level = notes
     prev_len = None
+    batch_size = 10
+    overflow_rounds = 0
     while True:
         joined = "\n".join(level)
-        if len(joined) <= chunk_chars:
-            return generate("summarize", joined, args, cfg, system=final_system)
-        if len(level) == 1 or (prev_len is not None and len(joined) >= prev_len):
-            # No pass can shrink this further (e.g. --chunk-chars below what
-            # the model returns): best-effort final pass instead of looping.
-            return generate("summarize", joined, args, cfg, system=final_system)
+        stuck = prev_len is not None and len(joined) >= prev_len
+        if len(joined) <= chunk_chars or len(level) == 1 or stuck:
+            # Final pass. When nothing can shrink further (e.g. --chunk-chars
+            # below what the model returns) this is a best-effort pass.
+            try:
+                return generate("summarize", joined, args, cfg, system=final_system)
+            except ContextOverflow:
+                # Map notes copy log lines verbatim, so they can be as
+                # token-dense as the log: merge in smaller groups, then retry
+                # the final pass, a bounded number of times.
+                if len(level) == 1 or overflow_rounds >= _REDUCE_OVERFLOW_ROUNDS:
+                    raise
+                overflow_rounds += 1
+                batch_size = max(1, len(level) // 2)
         prev_len = len(joined)
         nxt = []
-        for k in range(0, len(level), 10):
-            batch = "\n".join(level[k:k + 10])
-            nxt.append(generate("summarize", batch, args, cfg, system=final_system).strip())
+        for k in range(0, len(level), batch_size):
+            nxt.extend(_reduce_batch(level[k:k + batch_size], args, cfg,
+                                     final_system))
         level = nxt
 
 

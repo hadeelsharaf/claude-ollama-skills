@@ -644,7 +644,7 @@ auto-detect from installed models.
 | `tasks.<task>.num_ctx` | per task | context window size; only `summarize` sets one by default (4096). Requests are sent with `truncate:false`/`shift:false`, so input that doesn't fit is refused (exit 6) instead of silently cut |
 
 Exit codes: `0` ok · `2` bad usage / over budget · `3` Ollama unreachable ·
-`4` model missing / none fits free RAM · `5` stall/timeout · `6` output failed validation ·
+`4` model missing / none fits free RAM · `5` stall/timeout · `6` output failed validation / input over context window ·
 `7` protected branch refused · `8` git/gh/glab command failed ·
 `1` unexpected error · `130` interrupted (Ctrl-C).
 Skills use these to fall back: **if the local model fails, Claude does the task

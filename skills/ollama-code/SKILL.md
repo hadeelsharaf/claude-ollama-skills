@@ -66,6 +66,7 @@ Every draft is an UNTRUSTED DRAFT until its tier's gate passes.
 
 ## Troubleshooting
 
-Exit 6 means the draft failed the syntax check twice — write it yourself.
+Exit 6 means the draft failed the syntax check twice, or the input did not fit
+the model's context window — write it yourself.
 Slow on CPU is normal for code drafts (30 s – 3 min). Exit-code table: see the
 `ollama-ask` skill.

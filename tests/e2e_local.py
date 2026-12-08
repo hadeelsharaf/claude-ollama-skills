@@ -64,6 +64,28 @@ def run_step(name: str, argv: list, cwd=None, stdin_text=None, env=None) -> str:
     return result.stdout.strip()
 
 
+def _server_refuses_overflow(model: str, prompt: str, num_ctx: int) -> bool:
+    """True when the Ollama server itself answers HTTP 400 to an over-long
+    prompt sent with truncate:false (stdlib only, no script involved)."""
+    import json
+    import urllib.error
+    import urllib.request
+    host = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
+    if "://" not in host:
+        host = "http://" + host
+    body = json.dumps({"model": model, "prompt": prompt, "stream": False,
+                       "truncate": False,
+                       "options": {"num_ctx": num_ctx, "num_predict": 1}})
+    request = urllib.request.Request(
+        host + "/api/generate", data=body.encode("utf-8"),
+        headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=600):
+            return False
+    except urllib.error.HTTPError as exc:
+        return exc.code == 400
+
+
 def main() -> int:
     if os.environ.get("RUN_OLLAMA_E2E") != "1":
         print("skipped (set RUN_OLLAMA_E2E=1 to run against a real local Ollama)")
@@ -210,6 +232,16 @@ def main() -> int:
         if result.returncode == 6 and "context window" in result.stderr:
             print(f"E2E context-overflow {seconds:.1f}s (refused, exit 6)")
         elif result.returncode == 0:
+            # Accepted: either the server is too old to know truncate:false,
+            # or the script stopped sending it (a regression). Ask the
+            # server directly with the same prompt and window to tell which.
+            model = _json.loads(run_step("models-json", ["models", "--json"])
+                                )["tasks"]["general"]["model"]
+            if _server_refuses_overflow(model, long_prompt, 256):
+                print("E2E context-overflow FAILED: this Ollama refuses "
+                      "over-long prompts, but the script's request was "
+                      "accepted - is truncate:false still being sent?")
+                sys.exit(1)
             print(f"E2E context-overflow {seconds:.1f}s: NOT refused - this "
                   "Ollama ignores truncate:false (older server)")
         else:
