@@ -66,7 +66,8 @@ TASK_DEFAULTS = {
     "shell": {"max_tokens": 192, "temperature": 0.0},
     "code": {"max_tokens": 512, "temperature": 0.2},
     "general": {"max_tokens": 256, "temperature": 0.3},
-    "summarize": {"max_tokens": 400, "temperature": 0.2, "num_ctx": 2048},
+    # 4096: a 3,000-char chunk of ID/IP-dense log lines is ~2,340 tokens.
+    "summarize": {"max_tokens": 400, "temperature": 0.2, "num_ctx": 4096},
 }
 
 # First installed model whose name starts with a prefix wins (top first).
@@ -116,6 +117,19 @@ class CliError(Exception):
     def __init__(self, code: int, message: str):
         super().__init__(message)
         self.code = code
+
+
+class ContextOverflow(CliError):
+    """The prompt (or prompt + output) did not fit the model's num_ctx.
+    Exit 6 like any bad output, so skills fall back; summarize catches it
+    to drop the chunk with a named reason instead of a generic one."""
+
+    def __init__(self, message: str):
+        super().__init__(EXIT_BAD_OUTPUT, message)
+
+
+_CONTEXT_HINT = ("Shrink the input, or raise tasks.<task>.num_ctx in "
+                 ".ollama-skills.json.")
 
 
 class ThinkRejected(Exception):
@@ -365,6 +379,11 @@ def stream_generate(cfg: dict, payload: dict, stall_seconds: int,
             )
         if exc.code == 400 and "think" in payload and "think" in detail.lower():
             raise ThinkRejected()
+        if exc.code == 400 and re.search(r"context (size|length|window)",
+                                         detail, re.IGNORECASE):
+            raise ContextOverflow(
+                f"Input does not fit {model}'s context window "
+                f"(Ollama: {_ollama_error_text(detail)[:200]}). {_CONTEXT_HINT}")
         raise CliError(EXIT_BAD_OUTPUT, f"Ollama HTTP {exc.code}: {detail[:300]}")
     except (socket.timeout, TimeoutError):
         raise _stall_error(model, stall_seconds)
@@ -385,7 +404,26 @@ def stream_generate(cfg: dict, payload: dict, stall_seconds: int,
         "output_tokens": final_chunk.get("eval_count"),
         "duration_s": round(time.monotonic() - started, 2),
     }
+    # With shift:false a full context ends generation with done_reason
+    # "length" BEFORE num_predict is reached; hitting the cap itself reports
+    # eval_count == num_predict. Only the first case is an overflow.
+    num_predict = (payload.get("options") or {}).get("num_predict")
+    eval_count = final_chunk.get("eval_count")
+    if (final_chunk.get("done_reason") == "length"
+            and isinstance(num_predict, int) and num_predict > 0
+            and isinstance(eval_count, int) and eval_count < num_predict):
+        raise ContextOverflow(
+            f"Output from {model} hit the end of its context window after "
+            f"{eval_count} of {num_predict} allowed tokens. {_CONTEXT_HINT}")
     return "".join(pieces), stats
+
+
+def _ollama_error_text(detail: str) -> str:
+    """Ollama error bodies are {"error": "..."}; fall back to the raw text."""
+    try:
+        return str(json.loads(detail).get("error") or detail)
+    except (ValueError, AttributeError):
+        return detail
 
 
 def _stall_error(model: str, stall_seconds: int) -> CliError:
@@ -425,6 +463,12 @@ def generate(task: str, prompt: str, args, cfg: dict, system=None,
         "prompt": prompt,
         "stream": True,
         "think": False,
+        # Ollama's defaults cut an over-long prompt to fit num_ctx (keeping
+        # ~4 leading tokens, so the system prompt goes first) and shift the
+        # context mid-answer, both behind a normal 200. Refuse instead:
+        # older servers ignore unknown fields and behave as before.
+        "truncate": False,
+        "shift": False,
         "keep_alive": cfg.get("keep_alive", "30m"),
         "options": options,
     }
@@ -2423,6 +2467,10 @@ def _summarize_test(args, cfg, lines) -> int:
                           else f"stalled after {stall}s")
                 drops.append((i, reason))
                 continue
+            if isinstance(exc, ContextOverflow):
+                drops.append((i, "over context window"))
+                stall_only = False
+                continue
             raise  # 3/4 abort the run; the bad-id exit 6 propagates too
         if items is None:
             drops.append((i, drop))
@@ -2536,6 +2584,9 @@ def cmd_summarize(args, cfg: dict) -> int:
             if exc.code == EXIT_STALL:
                 reason = "timed out" if "Total timeout" in str(exc) else f"stalled after {stall}s"
                 drops.append((i, reason))
+            elif isinstance(exc, ContextOverflow):
+                drops.append((i, "over context window"))
+                stall_only = False
             elif exc.code == EXIT_BAD_OUTPUT:
                 drops.append((i, "model error"))
                 stall_only = False

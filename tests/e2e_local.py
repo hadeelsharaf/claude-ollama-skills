@@ -190,6 +190,35 @@ def main() -> int:
     finally:
         rmtree_force(usage_tmp)
 
+    # A prompt longer than num_ctx must be refused (exit 6), never silently
+    # cut: the request carries truncate:false. On a server too old to know
+    # the field the call succeeds instead, which is reported, not failed.
+    ctx_tmp = tempfile.mkdtemp(prefix="ollama_e2e_ctx_")
+    try:
+        cfg_file = Path(ctx_tmp) / "cfg.json"
+        cfg_file.write_text(_json.dumps(
+            {"tasks": {"general": {"num_ctx": 256}}}), encoding="utf-8")
+        long_prompt = "Summarize: " + " ".join(
+            f"req={i:04d}-a7f3 status=503" for i in range(80))
+        started = time.monotonic()
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "ask", long_prompt, "--quiet"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=600,
+            env={**os.environ, "OLLAMA_SKILLS_CONFIG": str(cfg_file)})
+        seconds = time.monotonic() - started
+        if result.returncode == 6 and "context window" in result.stderr:
+            print(f"E2E context-overflow {seconds:.1f}s (refused, exit 6)")
+        elif result.returncode == 0:
+            print(f"E2E context-overflow {seconds:.1f}s: NOT refused - this "
+                  "Ollama ignores truncate:false (older server)")
+        else:
+            print(f"E2E context-overflow FAILED (exit {result.returncode})")
+            print("stderr:", result.stderr.strip())
+            sys.exit(1)
+    finally:
+        rmtree_force(ctx_tmp)
+
     print("E2E all green")
     return 0
 

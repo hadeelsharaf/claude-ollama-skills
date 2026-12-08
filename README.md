@@ -641,7 +641,7 @@ auto-detect from installed models.
 | `tasks.<task>.model` | auto | model per task (`commit`, `shell`, `code`, `general`, `summarize`) |
 | `tasks.<task>.max_tokens` | per task | output cap |
 | `tasks.<task>.temperature` | per task | 0.0 for commands, 0.4 for commit messages |
-| `tasks.<task>.num_ctx` | per task | context window size; only `summarize` sets one by default (2048) |
+| `tasks.<task>.num_ctx` | per task | context window size; only `summarize` sets one by default (4096). Requests are sent with `truncate:false`/`shift:false`, so input that doesn't fit is refused (exit 6) instead of silently cut |
 
 Exit codes: `0` ok · `2` bad usage / over budget · `3` Ollama unreachable ·
 `4` model missing / none fits free RAM · `5` stall/timeout · `6` output failed validation ·

@@ -21,6 +21,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   `stats`; hooks never deny, never auto-approve, and never rewrite
   commands.
 
+### Fixed
+- Silent context truncation. Ollama cuts a prompt longer than `num_ctx`
+  (keeping only ~4 leading tokens, so the system prompt and its
+  untrusted-data rule go first) and shifts the context mid-answer, both
+  behind a normal 200. Every request now sends `truncate:false` and
+  `shift:false`: an over-long prompt, or an answer cut off by a full
+  context, exits 6 with a `num_ctx` hint so skills fall back, and
+  `summarize` drops just that chunk as `[chunk i/n dropped: over context
+  window]`. `summarize`'s `num_ctx` rises from 2048 to 4096 — a 3,000-char
+  chunk of ID/IP-dense log lines measured 2,340 tokens on gemma2:2b. A
+  config that pins `num_ctx: 2048` (as the old example did) now gets
+  visible drops instead of silent loss. Servers too old to know the two
+  fields ignore them and behave as before.
+
 ### Changed
 - Homepage: a "New in v0.8.0" section — on-demand guardrail loading (with the
   measured shell common-path drop), `--outcome` folding, and the stats/models

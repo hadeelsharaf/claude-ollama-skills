@@ -376,6 +376,13 @@ class FakeOllamaHandler(BaseHTTPRequestHandler):
         if model == "no-think-model" and "think" in payload:
             self._send_json(400, {"error": "model does not support think"})
             return
+        # What Ollama 0.40 answers when the request carries truncate:false
+        # and the prompt is longer than num_ctx.
+        if "CTXOVERFLOW" in prompt and payload.get("truncate") is False:
+            self._send_json(400, {"error": "request (2340 tokens) exceeds the "
+                                  "available context size (2048 tokens), "
+                                  "try increasing it"})
+            return
 
         text = None
         for marker, response in CANNED_RESPONSES.items():
@@ -402,6 +409,14 @@ class FakeOllamaHandler(BaseHTTPRequestHandler):
             "prompt_eval_count": 10, "eval_count": 12,
             "load_duration": 1000000, "total_duration": 2000000,
         }
+        # shift:false + a full context: generation stops early with
+        # done_reason "length" and fewer tokens than num_predict allowed.
+        if "CTXFULL" in prompt:
+            final["done_reason"] = "length"
+        # The num_predict cap itself: "length" with eval_count == num_predict.
+        if "CAPHIT" in prompt:
+            final["done_reason"] = "length"
+            final["eval_count"] = payload.get("options", {}).get("num_predict", 12)
         self.wfile.write(json.dumps(final).encode() + b"\n")
         self.wfile.flush()
 
@@ -1925,8 +1940,54 @@ class OllamaAskTests(unittest.TestCase):
         self.assertNotIn("VERDICT", FakeOllamaHandler.last_payload.get("system", ""))
 
     def test_summarize_pins_num_ctx(self):
+        # 4096, not 2048: a 3,000-char chunk of ID-dense log lines measured
+        # 2,340 prompt tokens on gemma2:2b, over a 2048 window.
         self.run_stdin("a\nb\nc\n", "summarize", "--kind", "log")
-        self.assertEqual(FakeOllamaHandler.last_payload["options"].get("num_ctx"), 2048)
+        self.assertEqual(FakeOllamaHandler.last_payload["options"].get("num_ctx"), 4096)
+
+    # -- context window: refuse, never silently truncate -----------------
+
+    def test_generate_asks_ollama_not_to_truncate_or_shift(self):
+        code, _, err = self.run_cli("ask", "hello there")
+        self.assertEqual(code, 0, msg=err)
+        self.assertIs(FakeOllamaHandler.last_payload.get("truncate"), False)
+        self.assertIs(FakeOllamaHandler.last_payload.get("shift"), False)
+
+    def test_prompt_over_context_window_exits_6_with_hint(self):
+        code, out, err = self.run_cli("ask", "CTXOVERFLOW please")
+        self.assertEqual(code, 6)
+        self.assertEqual(out, "")
+        self.assertIn("context window", err)
+        self.assertIn("num_ctx", err)
+
+    def test_output_cut_by_full_context_exits_6(self):
+        code, out, err = self.run_cli("ask", "CTXFULL please")
+        self.assertEqual(code, 6)
+        self.assertEqual(out, "")
+        self.assertIn("context window", err)
+
+    def test_output_hitting_num_predict_cap_is_not_an_overflow(self):
+        code, out, err = self.run_cli("ask", "CAPHIT please")
+        self.assertEqual(code, 0, msg=err)
+        self.assertTrue(out.strip())
+
+    def test_summarize_overflowing_chunk_drops_visibly(self):
+        lines = [f"normal log line {i} on host abc" for i in range(300)]
+        lines[150] = "CTXOVERFLOW on this chunk"
+        code, out, err = self.run_stdin("\n".join(lines), "summarize",
+                                        "--kind", "log", "--no-dedupe")
+        self.assertEqual(code, 0, msg=err)
+        self.assertRegex(out, r"\[chunk \d+/\d+ dropped: over context window\]")
+        self.assertRegex(err, r"dropped=1 ")
+
+    def test_summarize_kind_test_overflowing_chunk_drops_visibly(self):
+        text = PYTEST_TWO_FAILURES.replace("# ZQTESTNOJSON", "# CTXOVERFLOW")
+        code, out, err = self.run_stdin(text, "summarize", "--kind", "test",
+                                        "--chunk-chars", "200")
+        self.assertEqual(code, 0, msg=err)
+        self.assertIn("tests/test_math.py::test_add", out)
+        self.assertIn("[chunk 1/2 dropped: over context window]", out)
+        self.assertIn("dropped=1", err)
 
     def test_summarize_dropped_chunk_marker_partial_success(self):
         # Many normal lines + one chunk carrying SLOWSTALL; that chunk is dropped,
