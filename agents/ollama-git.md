@@ -77,7 +77,8 @@ Every draft is an UNTRUSTED DRAFT until its tier's gate passes.
      yourself right away and tell the user in one line why the local model was
      skipped. One retry max (after `python "$SCRIPT" warmup --task commit`).
    - Exit 6 → the model answered but its draft broke the format or type rules and the
-     script already retried once — do NOT warm up or retry; write the message yourself
+     script already retried once (or the input did not fit the model's context
+     window) — do NOT warm up or retry; write the message yourself
      from `git diff --cached --stat` and tell the user the local draft was rejected.
 3. Never amend, rebase, force-push, or use `--no-verify`. If hooks fail, report the
    failure — fixing hooks is the ollama-precommit skill's job. A plain push to the

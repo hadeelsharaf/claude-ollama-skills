@@ -111,6 +111,18 @@ it ships disabled. If you want it, add to your `settings.json`:
 Never run two local models at the same time on CPU — they fight for RAM and both
 crawl (measured on the dev machine: everything timed out).
 
+**Raising budgets? Raise the context window too.** Every request is sent with
+Ollama's `truncate:false`, so input that does not fit the model's context window
+is refused (exit 6, naming the `tasks.<task>.num_ctx` key to raise) instead of
+silently cut. Log lines full of IDs and IPs run as low as ~1.3 characters per
+token, so `max_input_chars` 8000 can need `num_ctx` 8192.
+
+**The free-RAM check counts file size only.** Auto-detect skips a model whose
+file is bigger than free RAM, but the context window's KV cache comes on top:
+roughly 100–150 KB per token of `num_ctx` for 2–8 B models, so `summarize`'s
+default 4096 adds about 0.4–0.6 GB. On a machine with little headroom, pin a
+smaller model or lower `tasks.summarize.num_ctx`.
+
 ## 7. Model tiers per task
 
 Auto-detect already routes each task to the first installed match in its

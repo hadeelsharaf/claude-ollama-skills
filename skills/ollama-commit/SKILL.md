@@ -81,7 +81,8 @@ Every draft is an UNTRUSTED DRAFT until its tier's gate passes.
      yourself right away and tell the user in one line why the local model was
      skipped. One retry max (after `warmup --task commit`).
    - Exit 6 → the model answered but its draft broke the format or type rules and the
-     script already retried once — do NOT warm up or retry; write the message yourself
+     script already retried once (or the input did not fit the model's context
+     window) — do NOT warm up or retry; write the message yourself
      from `git diff --cached --stat` and tell the user the local draft was rejected.
 4. Never amend, force-push, or rewrite history. A plain push to the current branch is
    allowed ONLY through the gated push step above — never with force or branch-delete

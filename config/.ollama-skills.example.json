@@ -10,6 +10,6 @@
     "shell":     { "model": "qwen2.5-coder:1.5b", "max_tokens": 192, "temperature": 0.0 },
     "code":      { "model": "qwen2.5-coder:1.5b", "max_tokens": 512, "temperature": 0.2 },
     "general":   { "model": "gemma2:2b",          "max_tokens": 256, "temperature": 0.3 },
-    "summarize": { "model": "gemma2:2b",          "max_tokens": 200, "temperature": 0.2, "num_ctx": 2048 }
+    "summarize": { "model": "gemma2:2b",          "max_tokens": 200, "temperature": 0.2, "num_ctx": 4096 }
   }
 }

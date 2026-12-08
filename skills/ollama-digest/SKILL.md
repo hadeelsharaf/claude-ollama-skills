@@ -102,6 +102,8 @@ Every draft is an UNTRUSTED DRAFT until its tier's gate passes.
 ## Troubleshooting
 
 Exit 2 with an over-the-ceiling message → narrow with `--tail` / a smaller
-range, raise `--ceiling-chars`, or pass `--force`. Other exits: see the table
+range, raise `--ceiling-chars`, or pass `--force`. Exit 6 naming the context
+window, or a `[chunk ... dropped: over context window]` marker → retry once
+with a narrower `--tail` / range before the fallback rule. Other exits: see the table
 in the `ollama-ask` skill. Slow first call is normal on CPU (model load ~30 s);
 `python "$SCRIPT" warmup --task summarize` hides it.

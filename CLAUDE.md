@@ -66,7 +66,7 @@ Skills reference the script as `${CLAUDE_PLUGIN_ROOT}/scripts/ollama_ask.py`
 ### The exit-code contract
 
 `0` ok · `2` bad usage / over budget · `3` Ollama unreachable · `4` model missing ·
-`5` stall/timeout · `6` output failed validation · `7` protected branch refused ·
+`5` stall/timeout · `6` output failed validation / input over context window · `7` protected branch refused ·
 `8` git/gh/glab command failed · `1` unexpected · `130` interrupted.
 
 These codes are how a failed delegation degrades gracefully: on 3/4/5/6 the skill tells
