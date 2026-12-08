@@ -19,7 +19,7 @@
 
   <!-- ============ HERO ============ -->
   <section class="hero">
-    <p class="eyebrow">Claude Code plugin · v0.8.0</p>
+    <p class="eyebrow">Claude Code plugin · v0.9.0</p>
 
     <h1>Your diff never<br>leaves <span class="accent">this machine</span>.</h1>
 
@@ -101,33 +101,31 @@
     </ul>
   </section>
 
-  <!-- ============ NEW IN 0.8 ============ -->
+  <!-- ============ NEW IN 0.9 ============ -->
   <section>
-    <p class="eyebrow">New in v0.8.0</p>
+    <p class="eyebrow">New in v0.9.0</p>
 
     <ul class="cards">
       <li class="card">
-        <h3>Guardrails load on demand</h3>
-        <p>Deny lists and the git-history rules moved into per-skill reference
-        files that Claude reads only when a draft actually needs review. A
-        command the script classifies <code>read-only</code> runs without
-        loading any of it — the shell skill's common-path text dropped from
-        5,499 to 2,663 characters.</p>
+        <h3>Hooks that only tighten</h3>
+        <p>A session card names your local models, a one-line hint points at
+        the right skill, and a raw bulk read the skills already ban gets a
+        permission prompt with the local pipe form in the reason. Hooks never
+        deny, never auto-approve, never rewrite a command, and fail open.</p>
       </li>
       <li class="card">
-        <h3>Outcomes ride along</h3>
-        <p>Recording a draft's fate no longer costs a round trip: pass
-        <code>--outcome used-as-is</code> (or <code>edited</code> /
-        <code>replaced</code> / <code>model-failed</code>) on the next
-        delegation and it lands in the ledger first. Still counts only —
-        never content.</p>
+        <h3>Failing test runs, digested locally</h3>
+        <p><code>summarize --kind test</code> turns a red pytest or unittest
+        run into one entry per failure. The pass/fail counts come from the
+        runner's own summary line, an all-green run makes no model call, and
+        a made-up test id is refused.</p>
       </li>
       <li class="card">
-        <h3>The tools coach you back</h3>
-        <p><code>stats</code> now prints a suggestion when a task's recent
-        drafts keep failing, and <code>models</code> hints when a
-        higher-preference model isn't installed — with the exact
-        <code>ollama pull</code> to fix it. Both computed from counts alone.</p>
+        <h3>Nothing cut behind your back</h3>
+        <p>Ollama used to cut an over-long prompt silently, system prompt
+        first. Now it is refused instead: the script exits 6 naming the
+        <code>num_ctx</code> key to raise, and a digest drops just that chunk,
+        visibly. <code>summarize</code>'s window doubles to 4096 tokens.</p>
       </li>
     </ul>
   </section>

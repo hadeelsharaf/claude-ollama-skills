@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
 ### Added
 - `summarize --kind test`: failing pytest/unittest runs digested locally. The
   script parses the runner's own summary line (the model never counts), an
@@ -43,6 +45,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   KV cache for `num_ctx` comes on top).
 
 ### Changed
+- README "What's new in v0.9" and a homepage "New in v0.9.0" section (hooks,
+  test-run digests, no silent truncation), replacing the v0.8 ones. Copy
+  only; the one number traces to the context-truncation fix above.
 - Homepage: a "New in v0.8.0" section — on-demand guardrail loading (with the
   measured shell common-path drop), `--outcome` folding, and the stats/models
   feedback lines. Copy only; numbers trace to the 0.8.0 accounting.

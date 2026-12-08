@@ -9,7 +9,7 @@
 Commit messages, PR descriptions, shell drafts, small code, log digests —<br>
 Claude plans and reviews; your local model drafts.
 
-[![version](https://img.shields.io/badge/version-0.8.0-1F6FEB?style=flat-square&labelColor=0D1117)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.9.0-1F6FEB?style=flat-square&labelColor=0D1117)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-1F6FEB?style=flat-square&labelColor=0D1117)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.9%2B-1F6FEB?style=flat-square&labelColor=0D1117)](https://www.python.org/)
 [![dependencies](https://img.shields.io/badge/dependencies-none-1F6FEB?style=flat-square&labelColor=0D1117)](#requirements)
@@ -47,27 +47,23 @@ worker.
 > CPU-only machines are slow with big models — the defaults here are tuned for that
 > (see the measured numbers below). Fully offline options: [docs/ADVANCED.md](docs/ADVANCED.md).
 
-## What's new in v0.8
+## What's new in v0.9
 
-- **Progressive disclosure**: the shell/ops deny list, the docker deny-list
-  additions, and the digest git-history path now live in per-skill
-  reference files, read only when their branch fires — read-only commands
-  and file/log digests no longer load them at all. Common-path (body only)
-  load drops from 5,499 to 2,663 chars for `ollama-shell`, 4,589 to 2,301
-  for the `ollama-ops` agent, 6,664 to 4,818 for `ollama-digest`, and 7,873
-  to 7,142 for `ollama-docker` — reproduce with
-  `python benchmarks/measure_catalog.py`.
-- **`--outcome` folding**: every delegating subcommand now accepts
-  `--outcome <used-as-is|edited|replaced|model-failed>` (plus
-  `--outcome-task <task>`) to record the previous draft's fate on the next
-  delegating call — no dedicated round trip. `record-outcome` stays as the
-  session-final fallback for when no next call comes.
-- **Failure feedback, counts-only**: `stats` prints a `suggestion:` line
-  when a task's recent drafts keep failing, and `models` prints a `hint:`
-  line when a higher-preference model is not installed.
-- **`measure_catalog.py`** now reports common-path load (body only)
-  alongside full-path load (body plus reference files) per skill, so the
-  progressive-disclosure savings above are checkable, not just claimed.
+- **Hooks** (see [Hooks](#hooks)): a session card naming the local models, a
+  routing hint when a prompt mentions a delegable task, a permission prompt
+  on raw bulk reads the skills already ban, and an `--outcome` nudge. They
+  only ever add a prompt or context, never deny, never auto-approve, and
+  fail open.
+- **Test-run digests**: `summarize --kind test` digests failing
+  pytest/unittest runs locally. The counts come from the runner's own
+  summary line (the model never counts), an all-green run makes zero model
+  calls, and a digest naming a test id that is not in the run is refused.
+- **No silent truncation**: every request asks Ollama to refuse input that
+  does not fit the context window instead of cutting it (it used to drop the
+  system prompt first). An over-long input exits 6 with the `num_ctx` key to
+  raise, a digest drops just that chunk visibly, and `summarize`'s window
+  rises to 4096 — a 3,000-char chunk of ID-dense log lines measured 2,340
+  tokens on gemma2:2b.
 
 Earlier releases: see [CHANGELOG.md](CHANGELOG.md).
 
